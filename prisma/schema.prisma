@@ -1,0 +1,237 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  SAFETY_OFFICER
+  COMPANION
+  MEMBER
+}
+
+enum BookingStatus {
+  PENDING
+  APPROVED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  DISPUTED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum OnboardingStatus {
+  PENDING_APPROVAL
+  APPROVED_AWAITING_NDA
+  NDA_SIGNED
+  PROFILE_COMPLETE
+  ACTIVE
+}
+
+model User {
+  id                String             @id @default(cuid())
+  email             String             @unique
+  password          String
+  name              String?
+  phone             String?
+  avatar            String?
+  role              Role               @default(MEMBER)
+  verificationStatus VerificationStatus @default(PENDING)
+  onboardingStatus  OnboardingStatus?
+  ndaSignedAt       DateTime?
+  isActive          Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  companionProfile  CompanionProfile?
+  memberProfile     MemberProfile?
+  bookingsAsClient  Booking[]          @relation("ClientBookings")
+  bookingsAsCompanion Booking[]        @relation("CompanionBookings")
+  sentMessages      Message[]          @relation("SentMessages")
+  receivedMessages  Message[]          @relation("ReceivedMessages")
+  panicAlerts       PanicAlert[]
+  safetyCheckIns    SafetyCheckIn[]
+  reviews           Review[]           @relation("ReviewAuthor")
+  reviewsReceived   Review[]           @relation("ReviewSubject")
+  invitations       Invitation[]
+  auditLogs         AuditLog[]
+}
+
+model CompanionProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tagline         String?
+  bio             String?
+  specialties     String[]
+  languages       String[]
+  hourlyRate      Float    @default(0)
+  halfDayRate     Float    @default(0)
+  fullDayRate     Float    @default(0)
+  availableCities String[]
+  availability    Json?
+  gallery         String[]
+  isAvailable     Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model MemberProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tier            String   @default("OBSIDIAN")
+  preferences     String[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Venue {
+  id          String    @id @default(cuid())
+  name        String
+  address     String
+  city        String
+  country     String
+  type        String
+  description String?
+  images      String[]
+  isApproved  Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  bookings    Booking[]
+}
+
+model Booking {
+  id              String        @id @default(cuid())
+  clientId        String
+  client          User          @relation("ClientBookings", fields: [clientId], references: [id])
+  companionId     String
+  companion       User          @relation("CompanionBookings", fields: [companionId], references: [id])
+  venueId         String?
+  venue           Venue?        @relation(fields: [venueId], references: [id])
+  date            DateTime
+  duration        String
+  totalAmount     Float
+  platformFee     Float
+  companionEarnings Float
+  status          BookingStatus @default(PENDING)
+  notes           String?
+  escrowReleased  Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  messages        Message[]
+  safetyCheckIns  SafetyCheckIn[]
+  panicAlerts     PanicAlert[]
+  reviews         Review[]
+  escrowRecord    EscrowRecord?
+}
+
+model EscrowRecord {
+  id            String   @id @default(cuid())
+  bookingId     String   @unique
+  booking       Booking  @relation(fields: [bookingId], references: [id])
+  amount        Float
+  platformFee   Float
+  companionPayout Float
+  status        String   @default("HELD")
+  releasedAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Message {
+  id          String   @id @default(cuid())
+  senderId    String
+  sender      User     @relation("SentMessages", fields: [senderId], references: [id])
+  receiverId  String
+  receiver    User     @relation("ReceivedMessages", fields: [receiverId], references: [id])
+  bookingId   String?
+  booking     Booking? @relation(fields: [bookingId], references: [id])
+  content     String
+  isEncrypted Boolean  @default(true)
+  expiresAt   DateTime?
+  readAt      DateTime?
+  createdAt   DateTime @default(now())
+}
+
+model SafetyCheckIn {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  bookingId String
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+  status    String   @default("OK")
+  location  String?
+  notes     String?
+  createdAt DateTime @default(now())
+}
+
+model PanicAlert {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  bookingId   String?
+  booking     Booking? @relation(fields: [bookingId], references: [id])
+  location    String?
+  resolved    Boolean  @default(false)
+  resolvedBy  String?
+  resolvedAt  DateTime?
+  createdAt   DateTime @default(now())
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  authorId   String
+  author     User     @relation("ReviewAuthor", fields: [authorId], references: [id])
+  subjectId  String
+  subject    User     @relation("ReviewSubject", fields: [subjectId], references: [id])
+  bookingId  String
+  booking    Booking  @relation(fields: [bookingId], references: [id])
+  rating     Int
+  comment    String?
+  isDiscreet Boolean  @default(true)
+  createdAt  DateTime @default(now())
+}
+
+model Invitation {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  email       String?
+  invitedById String?
+  invitedBy   User?    @relation(fields: [invitedById], references: [id])
+  usedAt      DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+}
+
+model PlatformSettings {
+  id                String   @id @default(cuid())
+  commissionRate    Float    @default(0.15)
+  minBookingHours   Int      @default(2)
+  escrowHoldDays    Int      @default(3)
+  safetyCheckInterval Int    @default(60)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
